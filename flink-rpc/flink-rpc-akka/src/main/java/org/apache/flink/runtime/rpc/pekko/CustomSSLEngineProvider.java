@@ -60,7 +60,7 @@ public class CustomSSLEngineProvider extends ConfigSSLEngineProvider {
     private final String[] sslEnabledAlgorithms;
     private final boolean sslRequireMutualAuthentication;
 
-    private SSLContext sslContext;
+    private final SSLContextLoader sslContextLoader;
 
     public CustomSSLEngineProvider(ActorSystem system) {
         super(system);
@@ -75,6 +75,13 @@ public class CustomSSLEngineProvider extends ConfigSSLEngineProvider {
         sslEnabledAlgorithms =
                 securityConfig.getStringList("enabled-algorithms").toArray(new String[0]);
         sslRequireMutualAuthentication = securityConfig.getBoolean("require-mutual-authentication");
+        sslContextLoader =
+                new SSLContextLoader(
+                        () -> {
+                            final SSLContext context = SSLContext.getInstance("TLS");
+                            context.init(keyManagers(), trustManagers(), createSecureRandom());
+                            return context;
+                        });
     }
 
     @Override
@@ -95,25 +102,10 @@ public class CustomSSLEngineProvider extends ConfigSSLEngineProvider {
     }
 
     private SSLEngine newEngine() {
-        SSLEngine engine = getSslContext().createSSLEngine();
+        SSLEngine engine = sslContextLoader.createSSLEngine();
         engine.setEnabledCipherSuites(sslEnabledAlgorithms);
         engine.setEnabledProtocols(sslProtocols);
         return engine;
-    }
-
-    private synchronized SSLContext getSslContext() {
-        if (sslContext == null) {
-            try {
-                SSLContext context = SSLContext.getInstance("TLS");
-                context.init(keyManagers(), trustManagers(), createSecureRandom());
-                sslContext = context;
-            } catch (GeneralSecurityException e) {
-                throw new RemoteTransportException(
-                        "Server SSL connection could not be established because SSL context could not be constructed",
-                        e);
-            }
-        }
-        return sslContext;
     }
 
     @Override
