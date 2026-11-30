@@ -176,7 +176,7 @@ public final class FlinkDistribution {
                 // ignore the variable, we assume we log to the distribution directory
                 // and we copy the logs over in case of failure
                 .setEnv(env -> env.remove("FLINK_LOG_DIR"))
-                .runBlocking();
+                .runBlocking(Duration.ofMinutes(2));
 
         final OkHttpClient client = new OkHttpClient();
 
@@ -214,7 +214,8 @@ public final class FlinkDistribution {
 
     public void stopFlinkCluster() throws IOException {
         LOG.info("Stopping Flink cluster.");
-        AutoClosableProcess.runBlocking(bin.resolve("stop-cluster.sh").toAbsolutePath().toString());
+        AutoClosableProcess.create(bin.resolve("stop-cluster.sh").toAbsolutePath().toString())
+                .runBlocking(Duration.ofMinutes(2));
     }
 
     public JobID submitJob(final JobSubmission jobSubmission, Duration timeout) throws IOException {
