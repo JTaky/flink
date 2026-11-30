@@ -47,7 +47,10 @@ public interface LocalFSWatchServiceListener {
 
     AtomicReference<ReloadState> getReloadStateReference();
 
-    default void onWatchStarted(Path realDirectoryPath) {}
+    default void onWatchStarted(Path realDirectoryPath) {
+        // Files may change between the initial load and watch registration.
+        markDirty();
+    }
 
     default void onFileOrDirectoryCreated(Path relativePath) {
         markDirty();

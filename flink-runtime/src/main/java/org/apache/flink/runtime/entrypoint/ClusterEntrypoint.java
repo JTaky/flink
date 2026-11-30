@@ -31,12 +31,14 @@ import org.apache.flink.configuration.IllegalConfigurationException;
 import org.apache.flink.configuration.JMXServerOptions;
 import org.apache.flink.configuration.JobManagerOptions;
 import org.apache.flink.configuration.SchedulerExecutionMode;
+import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.configuration.WebOptions;
 import org.apache.flink.core.failure.FailureEnricher;
 import org.apache.flink.core.fs.FileSystem;
 import org.apache.flink.core.plugin.PluginManager;
 import org.apache.flink.core.plugin.PluginUtils;
 import org.apache.flink.core.security.FlinkSecurityManager;
+import org.apache.flink.core.security.watch.LocalFSWatchService;
 import org.apache.flink.management.jmx.JMXService;
 import org.apache.flink.runtime.blob.BlobServer;
 import org.apache.flink.runtime.blob.BlobUtils;
@@ -126,6 +128,8 @@ public abstract class ClusterEntrypoint implements AutoCloseableAsync, FatalErro
 
     /** The lock to guard startup / shutdown / manipulation methods. */
     private final Object lock = new Object();
+
+    @Nullable private LocalFSWatchService certificateWatchService;
 
     private final Configuration configuration;
 
@@ -349,6 +353,14 @@ public abstract class ClusterEntrypoint implements AutoCloseableAsync, FatalErro
                                             DeterminismEnvelope.nondeterministicValue(
                                                     ResourceID.generate()));
 
+            final boolean certificateReloadEnabled =
+                    SecurityOptions.isCertificateReloadEnabled(configuration);
+            LOG.info("TLS certificate renewal enabled: {}.", certificateReloadEnabled);
+            if (certificateReloadEnabled) {
+                certificateWatchService = new LocalFSWatchService();
+                certificateWatchService.start();
+            }
+
             LOG.debug(
                     "Initialize cluster entrypoint {} with resource id {}.",
                     getClass().getSimpleName(),
@@ -551,7 +563,13 @@ public abstract class ClusterEntrypoint implements AutoCloseableAsync, FatalErro
                 terminationFutures.add(FutureUtils.completedExceptionally(exception));
             }
 
-            return FutureUtils.completeAll(terminationFutures);
+            return FutureUtils.runAfterwards(
+                    FutureUtils.completeAll(terminationFutures),
+                    () -> {
+                        if (certificateWatchService != null) {
+                            certificateWatchService.close();
+                        }
+                    });
         }
     }
 

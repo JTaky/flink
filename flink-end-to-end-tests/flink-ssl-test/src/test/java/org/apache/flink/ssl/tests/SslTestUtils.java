@@ -19,8 +19,15 @@
 package org.apache.flink.ssl.tests;
 
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.RestOptions;
 import org.apache.flink.configuration.SecurityOptions;
+import org.apache.flink.runtime.rest.RestClient;
+import org.apache.flink.runtime.rest.messages.EmptyMessageParameters;
+import org.apache.flink.runtime.rest.messages.EmptyRequestBody;
+import org.apache.flink.runtime.rest.messages.taskmanager.TaskManagersHeaders;
+import org.apache.flink.runtime.rest.messages.taskmanager.TaskManagersInfo;
 import org.apache.flink.tests.util.AutoClosableProcess;
+import org.apache.flink.util.concurrent.Executors;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -37,6 +44,7 @@ import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /** Certificate generation and TLS probes for SSL end-to-end tests. */
 final class SslTestUtils {
@@ -171,6 +179,20 @@ final class SslTestUtils {
             keystore.load(stream, PASSWORD.toCharArray());
         }
         return (X509Certificate) keystore.getCertificate("node");
+    }
+
+    static int getDataPort(Configuration config) throws Exception {
+        try (RestClient client = new RestClient(new Configuration(), Executors.directExecutor())) {
+            final TaskManagersInfo taskManagers =
+                    client.sendRequest(
+                                    "localhost",
+                                    config.get(RestOptions.PORT),
+                                    TaskManagersHeaders.getInstance(),
+                                    EmptyMessageParameters.getInstance(),
+                                    EmptyRequestBody.getInstance())
+                            .get(10, TimeUnit.SECONDS);
+            return taskManagers.getTaskManagerInfos().iterator().next().getDataPort();
+        }
     }
 
     static X509Certificate getPeerCertificate(Configuration config, int port) throws Exception {

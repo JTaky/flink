@@ -22,6 +22,7 @@ import org.apache.flink.configuration.BlobServerOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.JobManagerOptions;
 import org.apache.flink.configuration.NettyShuffleEnvironmentOptions;
+import org.apache.flink.configuration.RestOptions;
 import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.tests.util.flink.ClusterController;
 import org.apache.flink.tests.util.flink.FlinkResource;
@@ -49,11 +50,10 @@ class SslEndToEndITCase {
         final Configuration config = SslTestUtils.createSslConfiguration(directory);
         final X509Certificate expected = SslTestUtils.readCertificate(config);
         try (NetUtils.Port blobPort = NetUtils.getAvailablePort();
-                NetUtils.Port rpcPort = NetUtils.getAvailablePort();
-                NetUtils.Port dataPort = NetUtils.getAvailablePort()) {
+                NetUtils.Port rpcPort = NetUtils.getAvailablePort()) {
             config.set(BlobServerOptions.PORT, Integer.toString(blobPort.getPort()));
             config.set(JobManagerOptions.PORT, rpcPort.getPort());
-            config.set(NettyShuffleEnvironmentOptions.DATA_PORT, dataPort.getPort());
+            config.set(NettyShuffleEnvironmentOptions.DATA_PORT, 0);
             withCluster(
                     config,
                     () -> {
@@ -61,7 +61,9 @@ class SslEndToEndITCase {
                                 .isEqualTo(expected);
                         assertThat(SslTestUtils.getPeerCertificate(config, rpcPort.getPort()))
                                 .isEqualTo(expected);
-                        assertThat(SslTestUtils.getPeerCertificate(config, dataPort.getPort()))
+                        assertThat(
+                                        SslTestUtils.getPeerCertificate(
+                                                config, SslTestUtils.getDataPort(config)))
                                 .isEqualTo(expected);
                     });
         }
@@ -80,22 +82,26 @@ class SslEndToEndITCase {
         withCluster(config, () -> {});
     }
 
-    private static void withCluster(Configuration config, RunnableWithException test)
-            throws Exception {
-        final FlinkResource resource =
-                FlinkResource.get(FlinkResourceSetup.builder().addConfiguration(config).build());
-        boolean success = false;
-        try {
-            resource.before();
-            try (ClusterController ignored = resource.startCluster(1)) {
-                test.run();
-            }
-            success = true;
-        } finally {
-            if (success) {
-                resource.afterTestSuccess();
-            } else {
-                resource.afterTestFailure();
+    static void withCluster(Configuration config, RunnableWithException test) throws Exception {
+        try (NetUtils.Port restPort = NetUtils.getAvailablePort()) {
+            config.set(RestOptions.PORT, restPort.getPort());
+            config.set(RestOptions.BIND_PORT, Integer.toString(restPort.getPort()));
+            final FlinkResource resource =
+                    FlinkResource.get(
+                            FlinkResourceSetup.builder().addConfiguration(config).build());
+            boolean success = false;
+            try {
+                resource.before();
+                try (ClusterController ignored = resource.startCluster(1)) {
+                    test.run();
+                }
+                success = true;
+            } finally {
+                if (success) {
+                    resource.afterTestSuccess();
+                } else {
+                    resource.afterTestFailure();
+                }
             }
         }
     }

@@ -23,12 +23,14 @@ import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.JMXServerOptions;
 import org.apache.flink.configuration.RpcOptions;
+import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.configuration.TaskManagerOptionsInternal;
 import org.apache.flink.core.fs.FileSystem;
 import org.apache.flink.core.plugin.PluginManager;
 import org.apache.flink.core.plugin.PluginUtils;
 import org.apache.flink.core.security.FlinkSecurityManager;
+import org.apache.flink.core.security.watch.LocalFSWatchService;
 import org.apache.flink.management.jmx.JMXService;
 import org.apache.flink.metrics.MetricGroup;
 import org.apache.flink.runtime.blob.BlobCacheService;
@@ -86,6 +88,7 @@ import org.apache.flink.util.function.FunctionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.annotation.Nullable;
 import javax.annotation.concurrent.GuardedBy;
 
 import java.io.IOException;
@@ -119,6 +122,8 @@ public class TaskManagerRunner implements FatalErrorHandler {
     private final Thread shutdownHook;
 
     private final Object lock = new Object();
+
+    @Nullable private LocalFSWatchService certificateWatchService;
 
     private final Configuration configuration;
 
@@ -184,6 +189,14 @@ public class TaskManagerRunner implements FatalErrorHandler {
 
     private void startTaskManagerRunnerServices() throws Exception {
         synchronized (lock) {
+            final boolean certificateReloadEnabled =
+                    SecurityOptions.isCertificateReloadEnabled(configuration);
+            LOG.info("TLS certificate renewal enabled: {}.", certificateReloadEnabled);
+            if (certificateReloadEnabled) {
+                certificateWatchService = new LocalFSWatchService();
+                certificateWatchService.start();
+            }
+
             rpcSystem = RpcSystem.load(configuration);
 
             this.executor =
@@ -424,7 +437,13 @@ public class TaskManagerRunner implements FatalErrorHandler {
                 terminationFutures.add(FutureUtils.completedExceptionally(exception));
             }
 
-            return FutureUtils.completeAll(terminationFutures);
+            return FutureUtils.runAfterwards(
+                    FutureUtils.completeAll(terminationFutures),
+                    () -> {
+                        if (certificateWatchService != null) {
+                            certificateWatchService.close();
+                        }
+                    });
         }
     }
 

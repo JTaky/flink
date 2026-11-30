@@ -24,9 +24,11 @@ import org.apache.flink.api.common.JobID;
 import org.apache.flink.api.java.tuple.Tuple2;
 import org.apache.flink.configuration.BlobServerOptions;
 import org.apache.flink.configuration.Configuration;
+import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.runtime.dispatcher.cleanup.GloballyCleanableApplicationResource;
 import org.apache.flink.runtime.dispatcher.cleanup.GloballyCleanableResource;
 import org.apache.flink.runtime.dispatcher.cleanup.LocallyCleanableResource;
+import org.apache.flink.runtime.net.SSLUtils;
 import org.apache.flink.util.ExceptionUtils;
 import org.apache.flink.util.FileUtils;
 import org.apache.flink.util.NetUtils;
@@ -199,6 +201,16 @@ public class BlobServer extends Thread
         //  ----------------------- start the server -------------------
 
         blobServerSocket = new BlobServerSocket(config, backlog);
+        if (SecurityOptions.isInternalSSLEnabled(config)
+                && config.get(BlobServerOptions.SSL_ENABLED)
+                && SecurityOptions.isCertificateReloadEnabled(config)) {
+            try {
+                SSLUtils.registerCertificateChangeListener(config, true, blobServerSocket);
+            } catch (IOException e) {
+                blobServerSocket.close();
+                throw e;
+            }
+        }
 
         // start the server thread
         setName("BLOB Server listener at " + getPort());

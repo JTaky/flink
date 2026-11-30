@@ -383,6 +383,10 @@ class PekkoUtils {
                 .add("          random-number-generator = \"\"")
                 .add("          require-mutual-authentication = on")
                 .add("          cert-fingerprints = " + sslCertFingerprints + "")
+                .add(
+                        "          enabled-cert-reload = "
+                                + booleanToOnOrOff(
+                                        SecurityOptions.isCertificateReloadEnabled(configuration)))
                 .add("        }")
                 .add("      }")
                 .add("    }")

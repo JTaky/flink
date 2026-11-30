@@ -25,6 +25,7 @@ import org.apache.flink.configuration.SecurityOptions;
 import org.junit.jupiter.api.Test;
 
 import java.net.ServerSocket;
+import java.net.Socket;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -43,6 +44,23 @@ class BlobServerSocketTest {
             assertThat(socket.getPort()).isEqualTo(port);
             assertThat(previous.isClosed()).isTrue();
             assertThat(socket.getServerSocket().isClosed()).isFalse();
+        }
+    }
+
+    @Test
+    void testReloadPreservesAcceptedConnections() throws Exception {
+        final Configuration config = new Configuration();
+        config.set(BlobServerOptions.PORT, "0");
+        try (BlobServerSocket server = new BlobServerSocket(config, 10);
+                Socket client = new Socket("localhost", server.getPort());
+                Socket accepted = server.getServerSocket().accept()) {
+            client.setSoTimeout(5_000);
+            final int port = server.getPort();
+            server.onFileOrDirectoryModified(Path.of("keystore"));
+            assertThat(server.reloadContextIfNeeded()).isTrue();
+            assertThat(server.getPort()).isEqualTo(port);
+            accepted.getOutputStream().write(7);
+            assertThat(client.getInputStream().read()).isEqualTo(7);
         }
     }
 

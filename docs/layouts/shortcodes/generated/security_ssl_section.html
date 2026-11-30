@@ -75,6 +75,12 @@
             <td>The comma separated list of SSL protocol versions to be supported for the ssl transport, e.g. <code class="highlighter-rouge">TLSv1.2,TLSv1.3</code>. The highest protocol version supported by both communication endpoints and for which a matching cipher suite is available (see <code class="highlighter-rouge">security.ssl.algorithms</code>) is negotiated; the connection fails only if none of the listed protocols has a matching cipher suite.</td>
         </tr>
         <tr>
+            <td><h5>security.ssl.reload</h5></td>
+            <td style="word-wrap: break-word;">false</td>
+            <td>Boolean</td>
+            <td>If enabled, JobManager and TaskManager processes monitor the configured keystore and truststore directories and reload TLS certificates for new connections. Existing TLS connections retain their current sessions. The BlobServer briefly rebinds its listening socket when certificates change. This option does not enable SSL itself.</td>
+        </tr>
+        <tr>
             <td><h5>security.ssl.rest.authentication-enabled</h5></td>
             <td style="word-wrap: break-word;">false</td>
             <td>Boolean</td>

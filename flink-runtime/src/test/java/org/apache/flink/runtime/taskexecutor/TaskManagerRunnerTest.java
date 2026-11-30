@@ -21,10 +21,13 @@ package org.apache.flink.runtime.taskexecutor;
 import org.apache.flink.configuration.ClusterOptions;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.JobManagerOptions;
+import org.apache.flink.configuration.SecurityOptions;
 import org.apache.flink.configuration.TaskManagerOptions;
 import org.apache.flink.configuration.TaskManagerOptionsInternal;
 import org.apache.flink.core.plugin.PluginManager;
 import org.apache.flink.core.plugin.PluginUtils;
+import org.apache.flink.core.security.watch.LocalFSWatchServiceListener;
+import org.apache.flink.core.security.watch.LocalFSWatchSingleton;
 import org.apache.flink.runtime.blob.BlobCacheService;
 import org.apache.flink.runtime.clusterframework.types.ResourceID;
 import org.apache.flink.runtime.entrypoint.ClusterEntrypointUtils;
@@ -66,6 +69,19 @@ class TaskManagerRunnerTest {
         if (taskManagerRunner != null) {
             taskManagerRunner.close();
         }
+    }
+
+    @Test
+    void testCertificateWatchersAreClosedWithRunner() throws Exception {
+        final Configuration configuration = createConfiguration();
+        configuration.set(SecurityOptions.SSL_RELOAD, true);
+        taskManagerRunner = createTaskManagerRunner(configuration);
+        LocalFSWatchSingleton.getInstance()
+                .registerDirectory(
+                        new Path[] {temporaryFolder},
+                        new LocalFSWatchServiceListener.AbstractLocalFSWatchServiceListener() {});
+        taskManagerRunner.close();
+        assertThat(LocalFSWatchSingleton.getInstance().getWatchers()).isEmpty();
     }
 
     @Test

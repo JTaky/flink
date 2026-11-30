@@ -651,6 +651,22 @@ public class SecurityOptions {
                                     + "forcibly. (-1 = use system default)")
                     .withDeprecatedKeys("security.ssl.close-notify-flush-timeout");
 
+    /** Enables TLS certificate renewal in JobManager and TaskManager processes. */
+    @Documentation.Section(Documentation.Sections.SECURITY_SSL)
+    public static final ConfigOption<Boolean> SSL_RELOAD =
+            key("security.ssl.reload")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription(
+                            "If enabled, JobManager and TaskManager processes monitor the configured keystore and truststore directories and reload TLS certificates for new connections. "
+                                    + "Existing TLS connections retain their current sessions. The BlobServer briefly rebinds its listening socket when certificates change. "
+                                    + "This option does not enable SSL itself.");
+
+    /** Checks whether TLS certificates should be reloaded after file changes. */
+    public static boolean isCertificateReloadEnabled(Configuration config) {
+        return config.get(SSL_RELOAD);
+    }
+
     /**
      * Checks whether SSL for internal communication (rpc, data transport, blob server) is enabled.
      */

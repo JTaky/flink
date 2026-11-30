@@ -33,6 +33,12 @@ class LocalFSWatchServiceListenerTest {
     private final Path path = Path.of("certificate");
 
     @Test
+    void testRegistrationRequestsRefreshToCoverChangesBeforeWatchingStarted() {
+        listener.onWatchStarted(path);
+        assertThat(listener.reloadContextIfNeeded(() -> {})).isTrue();
+    }
+
+    @Test
     void testChangeDuringReloadIsNotLost() {
         listener.onFileOrDirectoryModified(path);
         assertThat(listener.reloadContextIfNeeded(() -> listener.onFileOrDirectoryModified(path)))

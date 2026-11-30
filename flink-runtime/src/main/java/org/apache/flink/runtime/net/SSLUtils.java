@@ -18,13 +18,17 @@
 
 package org.apache.flink.runtime.net;
 
+import org.apache.flink.annotation.Internal;
 import org.apache.flink.annotation.VisibleForTesting;
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.IllegalConfigurationException;
 import org.apache.flink.configuration.SecurityOptions;
+import org.apache.flink.core.security.watch.LocalFSWatchServiceListener;
+import org.apache.flink.core.security.watch.LocalFSWatchSingleton;
 import org.apache.flink.runtime.io.network.netty.SSLHandlerFactory;
 import org.apache.flink.util.StringUtils;
+import org.apache.flink.util.function.SupplierWithException;
 
 import org.apache.flink.shaded.netty4.io.netty.handler.ssl.ClientAuth;
 import org.apache.flink.shaded.netty4.io.netty.handler.ssl.JdkSslContext;
@@ -50,14 +54,17 @@ import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.apache.flink.shaded.netty4.io.netty.handler.ssl.SslProvider.JDK;
 import static org.apache.flink.shaded.netty4.io.netty.handler.ssl.SslProvider.OPENSSL;
@@ -325,7 +332,7 @@ public class SSLUtils {
     private static SSLContext createInternalSSLContext(Configuration config, boolean clientMode)
             throws Exception {
         JdkSslContext nettySSLContext =
-                (JdkSslContext) createInternalNettySSLContext(config, clientMode, JDK);
+                (JdkSslContext) loadInternalNettySSLContext(config, clientMode, JDK);
         if (nettySSLContext != null) {
             return nettySSLContext.context();
         } else {
@@ -345,6 +352,16 @@ public class SSLUtils {
      */
     @Nullable
     private static SslContext createInternalNettySSLContext(
+            Configuration config, boolean clientMode, SslProvider provider) throws Exception {
+        if (!SecurityOptions.isInternalSSLEnabled(config)) {
+            return null;
+        }
+        return maybeReloadableContext(
+                config, true, () -> loadInternalNettySSLContext(config, clientMode, provider));
+    }
+
+    @Nullable
+    private static SslContext loadInternalNettySSLContext(
             Configuration config, boolean clientMode, SslProvider provider) throws Exception {
         checkNotNull(config, "config");
 
@@ -397,7 +414,7 @@ public class SSLUtils {
                         ? ClientAuth.REQUIRE
                         : ClientAuth.NONE;
         JdkSslContext nettySSLContext =
-                (JdkSslContext) createRestNettySSLContext(config, clientMode, clientAuth, JDK);
+                (JdkSslContext) loadRestNettySSLContext(config, clientMode, clientAuth, JDK);
         if (nettySSLContext != null) {
             return nettySSLContext.context();
         } else {
@@ -417,6 +434,19 @@ public class SSLUtils {
      */
     @Nullable
     public static SslContext createRestNettySSLContext(
+            Configuration config, boolean clientMode, ClientAuth clientAuth, SslProvider provider)
+            throws Exception {
+        if (!SecurityOptions.isRestSSLEnabled(config)) {
+            return null;
+        }
+        return maybeReloadableContext(
+                config,
+                false,
+                () -> loadRestNettySSLContext(config, clientMode, clientAuth, provider));
+    }
+
+    @Nullable
+    private static SslContext loadRestNettySSLContext(
             Configuration config, boolean clientMode, ClientAuth clientAuth, SslProvider provider)
             throws Exception {
         checkNotNull(config, "config");
@@ -482,6 +512,49 @@ public class SSLUtils {
     // ------------------------------------------------------------------------
     //  Wrappers for socket factories that additionally configure the sockets
     // ------------------------------------------------------------------------
+
+    private static SslContext maybeReloadableContext(
+            Configuration config,
+            boolean internal,
+            SupplierWithException<SslContext, Exception> loader)
+            throws Exception {
+        if (!SecurityOptions.isCertificateReloadEnabled(config)) {
+            return loader.get();
+        }
+        final ReloadableSslContext context = new ReloadableSslContext(loader);
+        registerCertificateChangeListener(config, internal, context);
+        return context;
+    }
+
+    /** Registers the parent directories of configured certificate stores. */
+    @Internal
+    public static void registerCertificateChangeListener(
+            Configuration config, boolean internal, LocalFSWatchServiceListener listener)
+            throws IOException {
+        final Set<Path> directories = new HashSet<>();
+        final String keystore =
+                config.get(
+                        internal
+                                ? SecurityOptions.SSL_INTERNAL_KEYSTORE
+                                : SecurityOptions.SSL_REST_KEYSTORE,
+                        config.get(SecurityOptions.SSL_KEYSTORE));
+        final String truststore =
+                config.get(
+                        internal
+                                ? SecurityOptions.SSL_INTERNAL_TRUSTSTORE
+                                : SecurityOptions.SSL_REST_TRUSTSTORE,
+                        config.get(SecurityOptions.SSL_TRUSTSTORE));
+        if (keystore != null) {
+            directories.add(Path.of(keystore).toAbsolutePath().getParent());
+        }
+        if (truststore != null) {
+            directories.add(Path.of(truststore).toAbsolutePath().getParent());
+        }
+        if (!directories.isEmpty()) {
+            LocalFSWatchSingleton.getInstance()
+                    .registerDirectory(directories.toArray(Path[]::new), listener);
+        }
+    }
 
     private static class ConfiguringSSLServerSocketFactory extends ServerSocketFactory {
 

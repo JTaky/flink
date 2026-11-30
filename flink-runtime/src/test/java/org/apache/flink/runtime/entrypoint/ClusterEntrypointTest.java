@@ -24,6 +24,9 @@ import org.apache.flink.configuration.IllegalConfigurationException;
 import org.apache.flink.configuration.JobManagerOptions;
 import org.apache.flink.configuration.RestOptions;
 import org.apache.flink.configuration.SchedulerExecutionMode;
+import org.apache.flink.configuration.SecurityOptions;
+import org.apache.flink.core.security.watch.LocalFSWatchServiceListener;
+import org.apache.flink.core.security.watch.LocalFSWatchSingleton;
 import org.apache.flink.runtime.clusterframework.ApplicationStatus;
 import org.apache.flink.runtime.clusterframework.types.ResourceID;
 import org.apache.flink.runtime.dispatcher.ArchivedApplicationStore;
@@ -63,6 +66,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -127,6 +131,21 @@ class ClusterEntrypointTest {
                 .isEqualTo(ApplicationStatus.UNKNOWN);
         assertThat(ExceptionThrowingDelegationTokenReceiver.onNewTokensObtainedCallCount.get())
                 .isOne();
+    }
+
+    @Test
+    void testCertificateWatchersAreClosedWithEntrypoint(@TempDir Path directory) throws Exception {
+        flinkConfig.set(SecurityOptions.SSL_RELOAD, true);
+        try (TestingEntryPoint entrypoint =
+                new TestingEntryPoint.Builder().setConfiguration(flinkConfig).build()) {
+            entrypoint.startCluster();
+            LocalFSWatchSingleton.getInstance()
+                    .registerDirectory(
+                            new Path[] {directory},
+                            new LocalFSWatchServiceListener
+                                    .AbstractLocalFSWatchServiceListener() {});
+        }
+        assertThat(LocalFSWatchSingleton.getInstance().getWatchers()).isEmpty();
     }
 
     @Test

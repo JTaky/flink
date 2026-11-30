@@ -17,6 +17,8 @@
 
 package org.apache.flink.runtime.rpc.pekko;
 
+import org.apache.flink.core.security.watch.LocalFSWatchSingleton;
+
 import org.apache.flink.shaded.netty4.io.netty.handler.ssl.util.FingerprintTrustManagerFactory;
 
 import com.typesafe.config.Config;
@@ -32,10 +34,12 @@ import javax.net.ssl.TrustManagerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Extension of the {@link ConfigSSLEngineProvider} to use a {@link FingerprintTrustManagerFactory}
@@ -82,6 +86,22 @@ public class CustomSSLEngineProvider extends ConfigSSLEngineProvider {
                             context.init(keyManagers(), trustManagers(), createSecureRandom());
                             return context;
                         });
+        if (securityConfig.hasPath("enabled-cert-reload")
+                && securityConfig.getBoolean("enabled-cert-reload")) {
+            final Path[] directories =
+                    Stream.of("key-store", "trust-store")
+                            .map(securityConfig::getString)
+                            .map(path -> Paths.get(path).toAbsolutePath().getParent())
+                            .distinct()
+                            .toArray(Path[]::new);
+            try {
+                LocalFSWatchSingleton.getInstance()
+                        .registerDirectory(directories, sslContextLoader);
+            } catch (IOException e) {
+                throw new RemoteTransportException(
+                        "Could not monitor RPC TLS certificate directories", e);
+            }
+        }
     }
 
     @Override

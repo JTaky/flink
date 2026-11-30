@@ -22,6 +22,7 @@ import org.apache.flink.api.common.JobID;
 import org.apache.flink.configuration.Configuration;
 import org.apache.flink.configuration.ConfigurationUtils;
 import org.apache.flink.configuration.GlobalConfiguration;
+import org.apache.flink.configuration.RestOptions;
 import org.apache.flink.configuration.UnmodifiableConfiguration;
 import org.apache.flink.table.api.ResultKind;
 import org.apache.flink.table.data.RowData;
@@ -104,6 +105,7 @@ public final class FlinkDistribution {
     private final Path plugins;
 
     private final Configuration defaultConfig;
+    private int restPort;
 
     public FlinkDistribution(Path distributionDir) {
         bin = distributionDir.resolve("bin");
@@ -116,6 +118,7 @@ public final class FlinkDistribution {
         defaultConfig =
                 new UnmodifiableConfiguration(
                         GlobalConfiguration.loadConfiguration(conf.toAbsolutePath().toString()));
+        restPort = defaultConfig.get(RestOptions.PORT);
     }
 
     public void startJobManager() throws IOException {
@@ -181,7 +184,10 @@ public final class FlinkDistribution {
         final OkHttpClient client = new OkHttpClient();
 
         final Request request =
-                new Request.Builder().get().url("http://localhost:8081/taskmanagers").build();
+                new Request.Builder()
+                        .get()
+                        .url("http://localhost:" + restPort + "/taskmanagers")
+                        .build();
 
         Exception reportedException = null;
         for (int retryAttempt = 0; retryAttempt < 30; retryAttempt++) {
@@ -428,6 +434,12 @@ public final class FlinkDistribution {
         Files.write(
                 conf.resolve(GlobalConfiguration.FLINK_CONF_FILENAME),
                 ConfigurationUtils.convertConfigToWritableLines(mergedConfig, false));
+        restPort = mergedConfig.get(RestOptions.PORT);
+    }
+
+    /** Returns the REST port configured for this distribution. */
+    public int getRestPort() {
+        return restPort;
     }
 
     public void setTaskExecutorHosts(Collection<String> taskExecutorHosts) throws IOException {
